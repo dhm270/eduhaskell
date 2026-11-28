@@ -1,9 +1,32 @@
 package eduhaskell
 
+import org.sufrin.scalalr._
+import org.sufrin.utility._
+import LRParser._
+
 import eduhaskell.syntax._
 import eduhaskell.types._
 
 import eduhaskell.TypeChecker
+import eduhaskell.Scanner._
+
+object TypeTests {
+    def parse(code: String): TREE = {
+        val input = SourceTextCursor(code)
+        val scanner = makeScanner(input)
+
+        val parser = LRParser.Pull[Token](Components)(scanner.sourceLocation)
+        
+        parser.run(scanner.next).asInstanceOf[INSTRUCTED].instruction.asInstanceOf[TREE]
+    }
+
+    def toType(code: String): Type = {
+        val parsed = parse(s"f :: ${code}")
+        Type.syntaxToType(parsed.asInstanceOf[TypeDef].rhs) match {
+            case Right(t) => t
+        }
+    }
+}
 
 class TypeCheckerUnificationTests extends munit.FunSuite {
     def assertUnification(t1: Type, t2: Type, exp: Type): Unit = {
@@ -22,509 +45,247 @@ class TypeCheckerUnificationTests extends munit.FunSuite {
         }
     }
 
-    def f(t1: Type, t2: Type): Type = FunctionType(t1, t2)
-    def g(name: String): Type = GenericType(name)
-
-    def int(): Type = IntegerType()
-    def real(): Type = RealType()
-    def char(): Type = CharacterType()
-    def bool(): Type = BooleanType()
-    
-    def tuple(subtypes: Seq[Type]): Type = TupleType(subtypes)
-    def seq(subtype: Type): Type = SequenceType(subtype)
-
     test("Unify a and a") {
-        // a
-        val t1 = g("a")
-        // a
-        val t2 = g("a")
-        // a
-        val exp = g("a")
+        val t1 = TypeTests.toType("a")
+        val t2 = TypeTests.toType("a")
+        val exp = TypeTests.toType("a")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify a and b") {
-        // a
-        val t1 = g("a")
-        // b
-        val t2 = g("b")
-        // a
-        val exp = g("a")
+        val t1 = TypeTests.toType("a")
+        val t2 = TypeTests.toType("b")
+        val exp = TypeTests.toType("a")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify a and a -> b") {
-        // a
-        val t1 = g("a")
-        // a -> b
-        val t2 = f(g("a"), g("b"))
+        val t1 = TypeTests.toType("a")
+        val t2 = TypeTests.toType("a -> b")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify a -> b and a -> b") {
-        // a -> b
-        val t1 = f(g("a"), g("b"))
-        // a -> b
-        val t2 = f(g("a"), g("b"))
-        // a -> b
-        val exp = f(g("a"), g("b"))
+        val t1 = TypeTests.toType("a -> b")
+        val t2 = TypeTests.toType("a -> b")
+        val exp = TypeTests.toType("a -> b")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify a -> a and b -> c") {
-        // a -> a
-        val t1 = f(g("a"), g("a"))
-        // b -> c
-        val t2 = f(g("b"), g("c"))
-        // b -> b
-        val exp = f(g("b"), g("b"))
+        val t1 = TypeTests.toType("a -> a")
+        val t2 = TypeTests.toType("b -> c")
+        val exp = TypeTests.toType("b -> b")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify a -> b -> b and (c -> c) -> d") {
-        // a -> b -> b
-        val t1 = f(
-            g("a"),
-            f(g("b"), g("b"))
-        )
-        // (c -> c) -> d
-        val t2 = f(
-            f(g("c"), g("c")),
-            g("d")
-        )
-        // (c -> c) -> (b -> b)
-        val exp = f(
-            f(g("c"), g("c")),
-            f(g("b"), g("b"))
-        )
+        val t1 = TypeTests.toType("a -> b -> b")
+        val t2 = TypeTests.toType("(c -> c) -> d")
+        val exp = TypeTests.toType("(c -> c) -> (b -> b)")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify a -> a -> a and b -> b") {
-        // a -> a -> a
-        val t1 = f(
-            g("a"),
-            f(g("a"), g("a"))
-        )
-        // b -> b
-        val t2 = f(g("b"), g("b"))
+        val t1 = TypeTests.toType("a -> a -> a")
+        val t2 = TypeTests.toType("b -> b")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify a -> c -> c and (b -> d) -> a") {
-        // a -> c -> c
-        val t1 = f(
-            g("a"),
-            f(g("c"), g("c"))
-        )
-        // (b -> d) -> a
-        val t2 = f(
-            f(g("b"), g("d")),
-            g("a")
-        )
-        // (b -> b) -> b -> b
-        val exp = f(
-            f(g("b"), g("b")),
-            f(g("b"), g("b"))
-        )
+        val t1 = TypeTests.toType("a -> c -> c")
+        val t2 = TypeTests.toType("(b -> d) -> a")
+        val exp = TypeTests.toType("(b -> b) -> b -> b")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify a -> b -> a and c -> c -> d") {
-        // a -> b -> a
-        val t1 = f(
-            g("a"),
-            f(g("b"), g("a"))
-        )
-        // c -> c -> d
-        val t2 = f(
-            g("c"),
-            f(g("c"), g("d"))
-        )
-        // c -> c -> c
-        val exp = f(
-            g("c"),
-            f(g("c"), g("c"))
-        )
+        val t1 = TypeTests.toType("a -> b -> a")
+        val t2 = TypeTests.toType("c -> c -> d")
+        val exp = TypeTests.toType("c -> c -> c")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify (a -> b) -> a and c -> d -> d") {
-        // (a -> b) -> a
-        val t1 = f(
-            f(g("a"), g("b")),
-            g("a")
-        )
-        // c -> d -> d
-        val t2 = f(
-            g("c"),
-            f(g("d"), g("d"))
-        )
-        // ((d -> d) -> b) -> d -> d
-        val exp = f(
-            f(
-                f(g("d"), g("d")),
-                g("b")
-            ),
-            f(g("d"), g("d"))
-        )
+        val t1 = TypeTests.toType("(a -> b) -> a")
+        val t2 = TypeTests.toType("c -> d -> d")
+        val exp = TypeTests.toType("((d -> d) -> b) -> d -> d")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify ((a -> b) -> c) -> a -> c and (d -> e) -> (f -> f) -> g") {
-        // ((a -> b) -> c) -> a -> c
-        val t1 = f(
-            f(
-                f(g("a"), g("b")),
-                g("c")
-            ),
-            f(g("a"), g("c"))
-        )
-        // (d -> e) -> (f -> f) -> g
-        val t2 = f(
-            f(g("d"), g("e")),
-            f(
-                f(g("f"), g("f")),
-                g("g")
-            )
-        )
-        // (((f -> f) -> b) -> c) -> (f -> f) -> c
-        val exp = f(
-            f(
-                f(
-                    f(g("f"), g("f")),
-                    g("b")
-                ),
-                g("c")
-            ),
-            f(
-                f(g("f"), g("f")),
-                g("c")
-            )
-        )
+        val t1 = TypeTests.toType("((a -> b) -> c) -> a -> c")
+        val t2 = TypeTests.toType("(d -> e) -> (f -> f) -> g")
+        val exp = TypeTests.toType("(((f -> f) -> b) -> c) -> (f -> f) -> c")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify a and a -> b") {
-        // a
-        val t1 = g("a")
-        // a -> b
-        val t2 = f(g("a"), g("b"))
+        val t1 = TypeTests.toType("a")
+        val t2 = TypeTests.toType("a -> b")
         assertUnificationFails(t1, t2)
     }
 
     test("Fail to unify a -> b and b -> a -> c") {
-        // a -> b
-        val t1 = f(g("a"), g("b"))
-        // b -> a -> c
-        val t2 = f(
-            g("b"),
-            f(g("a"), g("c"))
-        )
+        val t1 = TypeTests.toType("a -> b")
+        val t2 = TypeTests.toType("b -> a -> c")
         assertUnificationFails(t1, t2)
     }
 
     test("Fail to unify (a -> b) -> a and c -> c") {
-        // (a -> b) -> a
-        val t1 = f(
-            f(g("a"), g("b")),
-            g("a")
-        )
-        // c -> c
-        val t2 = f(g("c"), g("c"))
+        val t1 = TypeTests.toType("(a -> b) -> a")
+        val t2 = TypeTests.toType("c -> c")
         assertUnificationFails(t1, t2)
     }
 
     test("Fail to unify a -> b -> a and (c -> c) -> b") {
-        // a -> b -> a
-        val t1 = f(
-            g("a"),
-            f(g("b"), g("a"))
-        )
-        // (c -> c) -> b
-        val t2 = f(
-            f(g("c"), g("c")),
-            g("b")
-        )
+        val t1 = TypeTests.toType("a -> b -> a")
+        val t2 = TypeTests.toType("(c -> c) -> b")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify (a -> b) -> (b -> c) -> c and (d -> d) -> (e -> e) -> f") {
-        // (a -> b) -> (b -> c) -> c
-        val t1 = f(
-            f(g("a"), g("b")),
-            f(
-                f(g("b"), g("c")),
-                g("c")
-            )
-        )
-        // (d -> d) -> (e -> e) -> f
-        val t2 = f(
-            f(g("d"), g("d")),
-            f(
-                f(g("e"), g("e")),
-                g("f")
-            )
-        )
-        // (c -> c) -> (c -> c) -> c
-        val exp = f(
-            f(g("c"), g("c")),
-            f(
-                f(g("c"), g("c")),
-                g("c")
-            )
-        )
+        val t1 = TypeTests.toType("(a -> b) -> (b -> c) -> c")
+        val t2 = TypeTests.toType("(d -> d) -> (e -> e) -> f")
+        val exp = TypeTests.toType("(c -> c) -> (c -> c) -> c")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify a -> Integer and Boolean -> b") {
-        // a -> Integer
-        val t1 = f(g("a"), int())
-        // Boolean -> b
-        val t2 = f(bool(), g("b"))
-        // Boolean -> Integer
-        val exp = f(bool(), int())
+        val t1 = TypeTests.toType("a -> Integer")
+        val t2 = TypeTests.toType("Boolean -> b")
+        val exp = TypeTests.toType("Boolean -> Integer")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify a -> b -> c and Integer -> Real -> Character") {
-        // a -> b -> c
-        val t1 = f(
-            g("a"),
-            f(g("b"), g("c"))
-        )
-        // Integer -> Real -> Character
-        val t2 = f(
-            int(),
-            f(real(), char())
-        )
-        // Integer -> Real -> Character
-        val exp = f(
-            int(),
-            f(real(), char())
-        )
+        val t1 = TypeTests.toType("a -> b -> c")
+        val t2 = TypeTests.toType("Integer -> Real -> Character")
+        val exp = TypeTests.toType("Integer -> Real -> Character")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify Integer -> a and Real -> Boolean") {
-        // Integer -> a
-        val t1 = f(int(), g("a"))
-        // Real -> Boolean
-        val t2 = f(real(), bool())
+        val t1 = TypeTests.toType("Integer -> a")
+        val t2 = TypeTests.toType("Real -> Boolean")
         assertUnificationFails(t1, t2)
     }
 
     test("Fail to unify a -> a and Integer -> Boolean") {
-        // a -> a
-        val t1 = f(g("a"), g("a"))
-        // Integer -> Boolean
-        val t2 = f(int(), bool())
+        val t1 = TypeTests.toType("a -> a")
+        val t2 = TypeTests.toType("Integer -> Boolean")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify (a, Integer, b) and (Boolean, c, Real)") {
-        // (a, Integer, b)
-        val t1 = tuple(List(
-            g("a"), int(), g("b")
-        ))
-        // (Boolean, c, Real)
-        val t2 = tuple(List(
-            bool(), g("c"), real()
-        ))
-        // (Boolean, Integer, Real)
-        val exp = tuple(List(
-            bool(), int(), real()
-        ))
+        val t1 = TypeTests.toType("(a, Integer, b)")
+        val t2 = TypeTests.toType("(Boolean, c, Real)")
+        val exp = TypeTests.toType("(Boolean, Integer, Real)")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify (a, a, b) and (Integer, c, Boolean)") {
-        // (a, a, b)
-        val t1 = tuple(List(
-            g("a"), g("a"), g("b")
-        ))
-        // (Integer, c, Boolean)
-        val t2 = tuple(List(
-            int(), g("c"), bool()
-        ))
-        // (Integer, Integer, Boolean)
-        val exp = tuple(List(
-            int(), int(), bool()
-        ))
+        val t1 = TypeTests.toType("(a, a, b)")
+        val t2 = TypeTests.toType("(Integer, c, Boolean)")
+        val exp = TypeTests.toType("(Integer, Integer, Boolean)")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify (a, b) and (Integer, Boolean, Character)") {
-        // (a, b)
-        val t1 = tuple(List(
-            g("a"), g("b")
-        ))
-        // (Integer, Boolean, Character)
-        val t2 = tuple(List(
-            int(), bool(), char()
-        ))
+        val t1 = TypeTests.toType("(a, b)")
+        val t2 = TypeTests.toType("(Integer, Boolean, Character)")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify (a, (b, c), d) and ((Integer, Boolean), (Real, c), Character)") {
-        // (a, (b, c), d)
-        val t1 = tuple(List(
-            g("a"),
-            tuple(List(g("b"), g("c"))),
-            g("d")
-        ))
-        // ((Integer, Boolean), (Real, e), Character)
-        val t2 = tuple(List(
-            tuple(List(int(), bool())),
-            tuple(List(real(), g("c"))),
-            char()
-        ))
-        // ((Integer, Boolean), (Real, c), Character)
-        val exp = tuple(List(
-            tuple(List(int(), bool())),
-            tuple(List(real(), g("c"))),
-            char()
-        ))
+        val t1 = TypeTests.toType("(a, (b, c), d)")
+        val t2 = TypeTests.toType("((Integer, Boolean), (Real, e), Character)")
+        val exp = TypeTests.toType("((Integer, Boolean), (Real, c), Character)")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify [a] and [Integer]") {
-        // [a]
-        val t1 = seq(g("a"))
-        // [Integer]
-        val t2 = seq(int())
-        // [Integer]
-        val exp = seq(int())
+        val t1 = TypeTests.toType("[a]")
+        val t2 = TypeTests.toType("[Integer]")
+        val exp = TypeTests.toType("[Integer]")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify [[a]] and [[Boolean]]") {
-        // [[a]]
-        val t1 = seq(seq(g("a")))
-        // [[Boolean]]
-        val t2 = seq(seq(bool()))
-        // [[Boolean]]
-        val exp = seq(seq(bool()))
+        val t1 = TypeTests.toType("[[a]]")
+        val t2 = TypeTests.toType("[[Boolean]]")
+        val exp = TypeTests.toType("[[Boolean]]")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify [Integer] and [Real]") {
-        // [Integer]
-        val t1 = seq(int())
-        // [Real]
-        val t2 = seq(real())
+        val t1 = TypeTests.toType("[Integer]")
+        val t2 = TypeTests.toType("[Real]")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify a -> [a] and [Integer] -> b") {
-        // a -> [a]
-        val t1 = f(
-            g("a"),
-            seq(g("a"))
-        )
-        // [Integer] -> b
-        val t2 = f(
-            seq(int()),
-            g("b")
-        )
-        // [Integer] -> [[Integer]]
-        val exp = f(
-            seq(int()),
-            seq(seq(int()))
-        )
+        val t1 = TypeTests.toType("a -> [a]")
+        val t2 = TypeTests.toType("[Integer] -> b")
+        val exp = TypeTests.toType("[Integer] -> [[Integer]]")
         assertUnification(t1, t2, exp)
     }
 
     test("Unify [(a, b)] and [(Integer, Boolean)]") {
-        // [(a, b)]
-        val t1 = seq(
-            tuple(List(g("a"), g("b")))
-        )
-        // [(Integer, Boolean)]
-        val t2 = seq(
-            tuple(List(int(), bool()))
-        )
-        // [(Integer, Boolean)]
-        val exp = seq(
-            tuple(List(int(), bool()))
-        )
+        val t1 = TypeTests.toType("[(a, b)]")
+        val t2 = TypeTests.toType("[(Integer, Boolean)]")
+        val exp = TypeTests.toType("[(Integer, Boolean)]")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify [a] and (Integer, Boolean)") {
-        // [a]
-        val t1 = seq(g("a"))
-        // (Integer, Boolean)
-        val t2 = tuple(List(
-            int(), bool()
-        ))
+        val t1 = TypeTests.toType("[a]")
+        val t2 = TypeTests.toType("(Integer, Boolean)")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify (a, b) -> [a] and (Integer, Boolean) -> c") {
-        // (a, b) -> [a]
-        val t1 = f(
-            tuple(List(g("a"), g("b"))),
-            seq(g("a"))
-        )
-        // (Integer, Boolean) -> c
-        val t2 = f(
-            tuple(List(int(), bool())),
-            g("c")
-        )
-        // (Integer, Boolean) -> [Integer]
-        val exp = f(
-            tuple(List(int(), bool())),
-            seq(int())
-        )
+        val t1 = TypeTests.toType("(a, b) -> [a]")
+        val t2 = TypeTests.toType("(Integer, Boolean) -> c")
+        val exp = TypeTests.toType("(Integer, Boolean) -> [Integer]")
         assertUnification(t1, t2, exp)
     }
 
     test("Fail to unify a and [a]") {
-        // a
-        val t1 = g("a")
-        // [a]
-        val t2 = seq(g("a"))
+        val t1 = TypeTests.toType("a")
+        val t2 = TypeTests.toType("[a]")
         assertUnificationFails(t1, t2)
     }
 
     test("Fail to unify a and (Integer, a)") {
-        // a
-        val t1 = g("a")
-        // (Integer, a)
-        val t2 = tuple(List(
-            int(), g("a")
-        ))
+        val t1 = TypeTests.toType("a")
+        val t2 = TypeTests.toType("(Integer, a)")
         assertUnificationFails(t1, t2)
     }
 
     test("Unify ([a], b -> c) and (d, Integer -> [a])") {
-        // ([a], b -> c)
-        val t1 = tuple(List(
-            seq(g("a")),
-            f(g("b"), g("c"))
-        ))
-        // (d, Integer -> [a])
-        val t2 = tuple(List(
-            g("d"),
-            f(int(), seq(g("a")))
-        ))
-        // ([a], Integer -> [a])
-        val exp = tuple(List(
-            seq(g("a")),
-            f(int(), seq(g("a")))
-        ))
+        val t1 = TypeTests.toType("([a], b -> c)")
+        val t2 = TypeTests.toType("(d, Integer -> [a])")
+        val exp = TypeTests.toType("([a], Integer -> [a])")
         assertUnification(t1, t2, exp)
     }
 }
 
 class TypeCheckerTypeTests extends munit.FunSuite {
-    def assertHasType(expr: Expr, expectedType: Type): Unit = {
-        val tcType = TypeChecker.getType(TypeEnvironment.empty, expr)
+    def assertHasTypeInEnv(env: TypeEnvironment, expr: Expr, expectedType: Type): Unit = {
+        val tcType = TypeChecker.getType(env, expr)
         tcType match {
-            case Right(t) => assert(TypeChecker.typesEqual(t, expectedType))
+            case Right(t) => {
+                val t1 = Type.getSimplifiedType(t)
+                val t2 = Type.getSimplifiedType(expectedType)
+                assert(TypeChecker.typesEqual(t1, t2))
+            }
             case Left(_) => assert(false)
         }
+    }
+
+    def assertHasType(expr: Expr, expectedType: Type): Unit = {
+        assertHasTypeInEnv(TypeEnvironment.empty, expr, expectedType)
     }
 
     def assertUntypable(expr: Expr): Unit = {
@@ -537,49 +298,49 @@ class TypeCheckerTypeTests extends munit.FunSuite {
 
     test("Get type of 1") {
         val e = Num(1)
-        val t = IntegerType()
+        val t = TypeTests.toType("Integer")
         assertHasType(e, t)
     }
 
     test("Get type of 1 + 1") {
         val e = Binop("+", Num(1), Num(1))
-        val t = IntegerType()
+        val t = TypeTests.toType("Integer")
         assertHasType(e, t)
     }
 
     test("Get type of 1.0 * 2.0") {
         val e = Binop("*", Real(1.0), Real(2.0))
-        val t = RealType()
+        val t = TypeTests.toType("Real")
         assertHasType(e, t)
     }
 
     test("Get type of 'a'") {
         val e = Quote(Quotation("'", "a", "'"))
-        val t = CharacterType()
+        val t = TypeTests.toType("Character")
         assertHasType(e, t)
     }
 
     test("Get type of \"abc\"") {
         val e = Quote(Quotation("\"", "abc", "\""))
-        val t = SequenceType(CharacterType())
+        val t = TypeTests.toType("[Character]")
         assertHasType(e, t)
     }
 
     test("Get type of (1, 2, 3)") {
         val e = Tuple(List(Num(1), Num(2), Num(3)))
-        val t = TupleType(List(IntegerType(), IntegerType(), IntegerType()))
+        val t = TypeTests.toType("(Integer, Integer, Integer)")
         assertHasType(e, t)
     }
 
     test("Get type of (1, 0 == 1, 'a')") {
         val e = Tuple(List(Num(1), Binop("==", Num(0), Num(1)), Quote(Quotation("'", "a", "'"))))
-        val t = TupleType(List(IntegerType(), BooleanType(), CharacterType()))
+        val t = TypeTests.toType("(Integer, Boolean, Character)")
         assertHasType(e, t)
     }
 
     test("Get type of [1, 2, 3]") {
         val e = Sequence(List(Num(1), Num(2), Num(3)))
-        val t = SequenceType(IntegerType())
+        val t = TypeTests.toType("[Integer]")
         assertHasType(e, t)
     }
 
@@ -590,7 +351,7 @@ class TypeCheckerTypeTests extends munit.FunSuite {
 
     test("Get type of if-statement") {
         val e = If(Binop("==", Num(0), Num(1)), Num(1), Num(2))
-        val t = IntegerType()
+        val t = TypeTests.toType("Integer")
         assertHasType(e, t)
     }
 
@@ -606,7 +367,24 @@ class TypeCheckerTypeTests extends munit.FunSuite {
 
     test("Get type of where-statement") {
         val e = Where(Id("x"), List(Equation(Id("x"), Num(1))))
-        val t = IntegerType()
+        val t = TypeTests.toType("Integer")
         assertHasType(e, t)
+    }
+
+    test("Get type of `compose`") {
+        // compose f g x = f (g x)
+        val env = TypeEnvironment.empty.withDefinition(
+            Equation(
+                Apply(Apply(Apply(Id("compose"), Id("f")), Id("g")), Id("x")),
+                Apply(Id("f"), Apply(Id("g"), Id("x")))
+            )
+        )
+        env match {
+            case Right(env) => {
+                val e = Id("compose")
+                val t = TypeTests.toType("(a -> b) -> (c -> a) -> c -> b")
+                assertHasTypeInEnv(env, e, t)
+            }
+        }
     }
 }

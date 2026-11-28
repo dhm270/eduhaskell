@@ -91,7 +91,7 @@ object types {
             TupleType(subtypes.map(_.substitute(map)))
         }
         def getGenericTypes(): Seq[String] = {
-            subtypes.flatMap(_.getGenericTypes())
+            subtypes.flatMap(_.getGenericTypes()).distinct
         }
     }
 
@@ -120,7 +120,7 @@ object types {
             FunctionType(argument.substitute(map), output.substitute(map))
         }
         def getGenericTypes(): Seq[String] = {
-            argument.getGenericTypes() ++ output.getGenericTypes()
+            (argument.getGenericTypes() ++ output.getGenericTypes()).distinct
         }
     }
 
@@ -193,7 +193,7 @@ object types {
             }
         }
 
-        def getSimplifiedSource(t: Type): String = {
+        def getSimplifiedType(t: Type): Type = {
             val allGenericTypes = t.getGenericTypes()
             var subst: Substitution = List()
             val letters = ('a' to 'z').map(_.toString)
@@ -206,7 +206,11 @@ object types {
                 }
                 i += 1
             }
-            t.substitute(subst).source
+            t.substitute(subst)
+        }
+
+        def getSimplifiedSource(t: Type): String = {
+            getSimplifiedType(t).source
         }
     }
 }
